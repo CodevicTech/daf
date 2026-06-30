@@ -1,5 +1,5 @@
 {
-  "name": "Delayed Auditory Feedback (DAF)",
+  "name": "StammerCure",
   "description": "A professional Delayed Auditory Feedback (DAF) tool for speech training and stammering therapy. Supports customizable delays (0-500ms), pitch shifting, background running guidance, input/output device selectors, rhythmic metronome, audio visualizer, voice recording, and guided practice passages.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

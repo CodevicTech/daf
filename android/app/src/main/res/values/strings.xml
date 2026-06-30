@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">DAF Speech Coach</string>
-    <string name="title_activity_main">DAF Speech Coach</string>
+    <string name="app_name">StammerCure</string>
+    <string name="title_activity_main">StammerCure</string>
     <string name="package_name">com.dafcoach.app</string>
     <string name="custom_url_scheme">com.dafcoach.app</string>
 </resources>

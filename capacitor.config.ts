@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.dafcoach.app',
-  appName: 'DAF Speech Coach',
+  appName: 'StammerCure',
   webDir: 'dist'
 };
 

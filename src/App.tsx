@@ -55,6 +55,7 @@ export default function App() {
   const highPassFilterRef = useRef<BiquadFilterNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const outputGainNodeRef = useRef<GainNode | null>(null);
+  const delayAnalyserNodeRef = useRef<AnalyserNode | null>(null);
 
   // Analyser references for visualization
   const [micAnalyser, setMicAnalyser] = useState<AnalyserNode | null>(null);
@@ -101,10 +102,26 @@ export default function App() {
       const context = audioContextRef.current;
       const time = context.currentTime;
 
-      if (delayNodeRef.current) {
-        // Convert ms to seconds
-        delayNodeRef.current.delayTime.setValueAtTime(settings.delayTime / 1000.0, time);
+      // Disconnect and route dynamically depending on whether delay is 0
+      if (lowPassFilterRef.current && delayNodeRef.current && delayAnalyserNodeRef.current) {
+        try {
+          lowPassFilterRef.current.disconnect();
+          delayNodeRef.current.disconnect();
+        } catch (e) {
+          console.warn("Error disconnecting nodes:", e);
+        }
+
+        if (settings.delayTime === 0) {
+          // Bypass delay node entirely for pure parallel/direct feedback
+          lowPassFilterRef.current.connect(delayAnalyserNodeRef.current);
+        } else {
+          // Route through the delay node
+          lowPassFilterRef.current.connect(delayNodeRef.current);
+          delayNodeRef.current.connect(delayAnalyserNodeRef.current);
+          delayNodeRef.current.delayTime.setValueAtTime(settings.delayTime / 1000.0, time);
+        }
       }
+
       if (outputGainNodeRef.current) {
         outputGainNodeRef.current.gain.setValueAtTime(settings.feedbackVolume, time);
       }
@@ -259,6 +276,7 @@ export default function App() {
       const delayAnalyserNode = context.createAnalyser();
       delayAnalyserNode.fftSize = 512;
       delayAnalyserNode.smoothingTimeConstant = 0.5;
+      delayAnalyserNodeRef.current = delayAnalyserNode;
       setDelayAnalyser(delayAnalyserNode);
 
       const outputGain = context.createGain();
@@ -271,8 +289,16 @@ export default function App() {
       micGain.connect(micAnalyserNode);
       micAnalyserNode.connect(highPass);
       highPass.connect(lowPass);
-      lowPass.connect(delay);
-      delay.connect(delayAnalyserNode);
+
+      if (settings.delayTime === 0) {
+        // Bypass delay node entirely for pure parallel/direct feedback
+        lowPass.connect(delayAnalyserNode);
+      } else {
+        // Route through the delay node
+        lowPass.connect(delay);
+        delay.connect(delayAnalyserNode);
+      }
+
       delayAnalyserNode.connect(outputGain);
       outputGain.connect(context.destination);
 
@@ -309,6 +335,10 @@ export default function App() {
     if (delayNodeRef.current) {
       try { delayNodeRef.current.disconnect(); } catch (e) {}
       delayNodeRef.current = null;
+    }
+    if (delayAnalyserNodeRef.current) {
+      try { delayAnalyserNodeRef.current.disconnect(); } catch (e) {}
+      delayAnalyserNodeRef.current = null;
     }
     if (outputGainNodeRef.current) {
       try { outputGainNodeRef.current.disconnect(); } catch (e) {}
@@ -418,7 +448,7 @@ export default function App() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-bold tracking-tight text-slate-800 font-sans">
-                  DAF Speech Coach
+                  StammerCure
                 </h1>
                 <span className="text-[10px] bg-sky-50 border border-sky-100 text-sky-600 px-2 py-0.5 rounded-full font-bold">
                   v1.2 Stable
@@ -441,7 +471,7 @@ export default function App() {
             >
               {headphonesConnected ? (
                 <>
-                  <Headphones className="w-3.5 h-3.5" /> Headphones Active
+                  <Headphones className="w-3.5 h-3.5" /> Connected
                 </>
               ) : (
                 <>
@@ -845,7 +875,7 @@ export default function App() {
       <footer className="border-t border-slate-100 bg-white py-6 mt-12 px-4 text-center text-xs text-slate-400 shadow-inner">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px]">
           <span>
-            © 2026 Delayed Auditory Feedback (DAF) Coach • Speech Pacing & stammering therapy.
+            © 2026 StammerCure by codevictech.in • Speech Pacing & stammering therapy.
           </span>
           <span className="flex items-center gap-3 font-mono font-semibold">
             <span>Lat: Low-Latency mode active</span>
