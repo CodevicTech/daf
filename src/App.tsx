@@ -146,7 +146,6 @@ export default function App() {
   // Enumerate input and output devices
   const updateAudioDevices = async () => {
     try {
-      // First, trigger a dry-run permission request to obtain device labels
       const devices = await navigator.mediaDevices.enumerateDevices();
       
       const inputs = devices.filter((d) => d.kind === "audioinput");
@@ -163,19 +162,36 @@ export default function App() {
       }));
 
       // Detect headsets by checking labels
-      const hasBluetooth = devices.some((d) =>
-        d.label.toLowerCase().includes("bluetooth") ||
-        d.label.toLowerCase().includes("buds") ||
-        d.label.toLowerCase().includes("airpods") ||
-        d.label.toLowerCase().includes("hands-free")
-      );
-      const hasHeadphones = devices.some((d) =>
-        d.label.toLowerCase().includes("headphone") ||
-        d.label.toLowerCase().includes("headset") ||
-        d.label.toLowerCase().includes("earphone") ||
-        d.label.toLowerCase().includes("wired") ||
-        hasBluetooth
-      );
+      const hasBluetooth = devices.some((d) => {
+        const label = d.label.toLowerCase();
+        if (!label || label.includes("disconnected") || label.includes("unplugged")) {
+          return false;
+        }
+        return (
+          label.includes("bluetooth") ||
+          label.includes("buds") ||
+          label.includes("airpods") ||
+          label.includes("hands-free") ||
+          label.includes("handsfree") ||
+          label.includes("wireless") ||
+          label.includes("bt-") ||
+          label.includes("bt ")
+        );
+      });
+
+      const hasHeadphones = devices.some((d) => {
+        const label = d.label.toLowerCase();
+        if (!label || label.includes("disconnected") || label.includes("unplugged")) {
+          return false;
+        }
+        return (
+          label.includes("headphone") ||
+          label.includes("headset") ||
+          label.includes("earphone") ||
+          label.includes("wired") ||
+          hasBluetooth
+        );
+      });
 
       setHeadphonesConnected(hasHeadphones);
     } catch (err) {
@@ -202,6 +218,9 @@ export default function App() {
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       streamRef.current = stream;
       setMicPermissionState("granted");
+
+      // Update devices list now that we have permission and device labels are unlocked
+      await updateAudioDevices();
 
       // Initialize Web Audio Context optimized for interactive low latency
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
