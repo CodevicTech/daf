@@ -38,10 +38,15 @@ async function generateIcons() {
     await roundImg.write(roundIconPath);
     console.log(`Created ${roundIconPath}`);
     
-    // Create adaptive foreground (PNG)
+    // Create adaptive foreground (PNG) with padding to fit in safe-zone
+    const bgWhite = image.clone().resize({ w: 1, h: 1 }).resize({ w: m.size, h: m.size });
+    const logoSize = Math.round(m.size * 0.65);
+    const foreImg = image.clone().resize({ w: logoSize, h: logoSize });
+    const offset = Math.round((m.size - logoSize) / 2);
+    bgWhite.composite(foreImg, offset, offset);
+
     const foreIconPath = path.join(resDir, 'ic_launcher_foreground.png');
-    const foreImg = image.clone().resize({ w: m.size, h: m.size });
-    await foreImg.write(foreIconPath);
+    await bgWhite.write(foreIconPath);
     console.log(`Created ${foreIconPath}`);
   }
   

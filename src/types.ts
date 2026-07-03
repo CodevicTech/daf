@@ -15,7 +15,7 @@ export interface AudioSettings {
 export interface PracticePassage {
   id: string;
   title: string;
-  category: "Stammering Therapy" | "Tongue Twisters" | "Rhythmic Pacing" | "Daily Conversations";
+  category: "Stammering Therapy" | "Tongue Twisters" | "Rhythmic Pacing" | "Daily Conversations" | "Technology" | "Environment";
   text: string;
   difficulty: "Easy" | "Medium" | "Hard";
 }

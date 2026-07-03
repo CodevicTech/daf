@@ -1,83 +1,72 @@
-import React, { useState } from "react";
-import { BookOpen, ChevronRight, ChevronLeft, Volume2 } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { BookOpen, ChevronRight, ChevronLeft, RefreshCw, Sparkles, WifiOff, Globe, AlignLeft } from "lucide-react";
 import { PracticePassage } from "../types";
-
-const curations: PracticePassage[] = [
-  {
-    id: "p1",
-    title: "Diaphragmatic Breathing Release",
-    category: "Stammering Therapy",
-    difficulty: "Easy",
-    text: "Before I speak, I release all physical tension. I take a gentle, deep breath into my abdomen. As the air naturally flows out, I let my voice carry softly upon it. I speak slowly, lengthening my initial vowel sounds. There is no rush; my thoughts flow steadily, just like my breath. Each word has its own space. I am in full control of my voice.",
-  },
-  {
-    id: "p2",
-    title: "The Steady Flowing Stream",
-    category: "Stammering Therapy",
-    difficulty: "Medium",
-    text: "A river flows gracefully because it adapts to every curve. When speaking, I let my words glide together smoothly. I do not push or force the sound. If I encounter a difficult sound, I pause slightly, relax my vocal cords, blow a tiny stream of air, and allow the word to slip out on a soft wave of breath. Continuous phonation connects one word directly to the next, like water trickling over smooth pebbles.",
-  },
-  {
-    id: "p3",
-    title: "Consonant Light Contacts",
-    category: "Stammering Therapy",
-    difficulty: "Hard",
-    text: "Priceless pearls are polished slowly. To speak effortlessly, I use light articulatory contacts. I touch my lips and tongue together as gently as possible, like a feather brushing against silk. Hard sounds like b, p, t, d, and k are transformed into soft, airy releases. I let the consonants kiss and go, focusing on the continuous vibration of the beautiful vowels that carry my message.",
-  },
-  {
-    id: "t1",
-    title: "The Subtle Woodcutter",
-    category: "Tongue Twisters",
-    difficulty: "Medium",
-    text: "How much wood would a woodchuck chuck, if a woodchuck could chuck wood? He would chuck, he would, as much as he could, and chuck as much wood as a woodchuck would, if a woodchuck could chuck wood. (Focus on light contacts for the 'W' and 'Ch' sounds).",
-  },
-  {
-    id: "t2",
-    title: "Sally's Seaside Business",
-    category: "Tongue Twisters",
-    difficulty: "Hard",
-    text: "She sells seashells by the seashore. The shells she sells are surely seashells. So if she sells shells on the seashore, I'm sure she sells seashore shells. (Sibilant practice; lengthen the 'S' and 'Sh' sounds softly).",
-  },
-  {
-    id: "d1",
-    title: "Answering the Telephone",
-    category: "Daily Conversations",
-    difficulty: "Easy",
-    text: "Hello! This is [Your Name] speaking. Thank you so much for calling. I hope you are having a wonderful day. How can I help you? I would be happy to discuss that with you. Let me gather the details.",
-  },
-  {
-    id: "d2",
-    title: "Ordering Coffee Comfortably",
-    category: "Daily Conversations",
-    difficulty: "Easy",
-    text: "Good morning! I would like to order a warm cappuccino with oat milk, please. I would also like a blueberry muffin. Thank you. Yes, that is for takeaway. Have a fantastic day!",
-  }
-];
+import { fetchDailyNews } from "../lib/dailyNews";
 
 export default function PracticePassages() {
-  const [selectedCategory, setSelectedCategory] = useState<string>("Stammering Therapy");
+  const [selectedCategory, setSelectedCategory] = useState<string>("All News");
   const [activePassageIndex, setActivePassageIndex] = useState<number>(0);
   const [fontSize, setFontSize] = useState<number>(18); // default comfortable read font
-  const [highlightedSentence, setHighlightedSentence] = useState<number>(-1);
+  const [highlightedSentence, setHighlightedSentence] = useState<string>(""); // track unique sentence path
 
-  const filteredPassages = curations.filter(p => p.category === selectedCategory);
+  // Daily News states
+  const [dailyNews, setDailyNews] = useState<PracticePassage[]>([]);
+  const [syncStatus, setSyncStatus] = useState<{
+    source: "gemini" | "local-sync" | "fallback" | null;
+    syncedAt: string | null;
+  }>({ source: null, syncedAt: null });
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+
+  // Auto-sync news on mount
+  useEffect(() => {
+    handleSyncNews();
+  }, []);
+
+  const handleSyncNews = async () => {
+    setIsSyncing(true);
+    try {
+      const result = await fetchDailyNews();
+      setDailyNews(result.articles);
+      setSyncStatus({
+        source: result.source,
+        syncedAt: result.syncedAt
+      });
+      setActivePassageIndex(0);
+      setHighlightedSentence("");
+    } catch (error) {
+      console.error("Failed to sync daily news articles:", error);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const filteredPassages = selectedCategory === "All News"
+    ? dailyNews
+    : dailyNews.filter(p => p.category === selectedCategory);
+
   const currentPassage = filteredPassages[activePassageIndex] || filteredPassages[0];
 
-  // Split passage text into sentences for line-by-line reading focus
-  const sentences = currentPassage ? currentPassage.text.split(/(?<=[.!?])\s+/) : [];
+  // Word count utility
+  const getWordCount = (text: string) => {
+    if (!text) return 0;
+    return text.trim().split(/\s+/).filter(Boolean).length;
+  };
+
+  // Split passage text into paragraphs, then sentences
+  const paragraphs = currentPassage ? currentPassage.text.split(/\n\n+/) : [];
 
   const handlePrev = () => {
-    setHighlightedSentence(-1);
+    setHighlightedSentence("");
     setActivePassageIndex((prev) => (prev > 0 ? prev - 1 : filteredPassages.length - 1));
   };
 
   const handleNext = () => {
-    setHighlightedSentence(-1);
+    setHighlightedSentence("");
     setActivePassageIndex((prev) => (prev < filteredPassages.length - 1 ? prev + 1 : 0));
   };
 
   const handleCategoryChange = (category: string) => {
-    setHighlightedSentence(-1);
+    setHighlightedSentence("");
     setSelectedCategory(category);
     setActivePassageIndex(0);
   };
@@ -88,10 +77,10 @@ export default function PracticePassages() {
         <div>
           <h3 className="font-bold text-slate-800 flex items-center gap-1.5 text-base">
             <BookOpen className="w-4 h-4 text-sky-500" />
-            Speech Practice Library
+            Speech Practice News Library
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Read aloud slowly with active delay feedback to practice fluency
+            Read comprehensive, long-form news aloud slowly with active delay feedback
           </p>
         </div>
 
@@ -115,24 +104,89 @@ export default function PracticePassages() {
       </div>
 
       {/* Category selector */}
-      <div className="flex gap-1.5 overflow-x-auto pb-2 mb-4 border-b border-slate-100 scrollbar-thin">
-        {["Stammering Therapy", "Tongue Twisters", "Daily Conversations"].map((cat) => (
-          <button
-            key={cat}
-            onClick={() => handleCategoryChange(cat)}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all ${
-              selectedCategory === cat
-                ? "bg-sky-500 text-white shadow-md shadow-sky-100"
-                : "bg-slate-50 border border-slate-100 text-slate-500 hover:text-slate-800 hover:bg-slate-100"
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2 mb-4 border-b border-slate-100 scrollbar-thin">
+        <div className="flex gap-1.5">
+          {["All News", "Technology", "Environment"].map((cat) => (
+            <button
+              key={cat}
+              onClick={() => handleCategoryChange(cat)}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all ${
+                selectedCategory === cat
+                  ? "bg-sky-500 text-white shadow-md shadow-sky-100"
+                  : "bg-slate-50 border border-slate-100 text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+        
+        {/* Dynamic Sync Live Button on the Right */}
+        <button
+          onClick={handleSyncNews}
+          disabled={isSyncing}
+          className="px-2.5 py-1.5 text-[11px] font-bold bg-slate-50 hover:bg-slate-100 active:bg-slate-200 border border-slate-100 text-slate-700 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isSyncing ? "animate-spin text-sky-500" : ""}`} />
+          {isSyncing ? "Syncing..." : "Sync Live News"}
+        </button>
+      </div>
+
+      {/* Dynamic News Sync Status Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 border border-slate-100 rounded-xl p-3 mb-4 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+              syncStatus.source === "gemini" ? "bg-purple-400" : syncStatus.source === "fallback" ? "bg-amber-400" : "bg-sky-400"
+            }`}></span>
+            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+              syncStatus.source === "gemini" ? "bg-purple-500" : syncStatus.source === "fallback" ? "bg-amber-500" : "bg-sky-500"
+            }`}></span>
+          </span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+            <span className="font-semibold text-slate-700 flex items-center gap-1">
+              {syncStatus.source === "gemini" ? (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-purple-500 fill-purple-100" />
+                  <span className="text-purple-700">Gemini AI Live Synced</span>
+                </>
+              ) : syncStatus.source === "local-sync" ? (
+                <>
+                  <Globe className="w-3.5 h-3.5 text-sky-500" />
+                  <span className="text-sky-700">Server News Synced</span>
+                </>
+              ) : (
+                <>
+                  <WifiOff className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-amber-700 font-semibold">Offline Daily Seeded</span>
+                </>
+              )}
+            </span>
+            <span className="text-slate-400 font-mono text-[10px] hidden sm:inline">|</span>
+            <span className="text-slate-500 text-[10px]">
+              Updated: <span className="font-mono font-medium">{syncStatus.syncedAt || "Syncing..."}</span>
+            </span>
+          </div>
+        </div>
+        
+        {/* Dynamic current news article info */}
+        {currentPassage && (
+          <div className="text-slate-500 text-[11px] flex items-center gap-1.5 font-medium">
+            <AlignLeft className="w-3.5 h-3.5 text-slate-400" />
+            <span>Target Length: <strong className="text-slate-700 font-semibold">200-250 words</strong></span>
+            <span className="text-slate-300">|</span>
+            <span>Actual: <strong className="text-sky-600 font-bold">{getWordCount(currentPassage.text)} words</strong></span>
+          </div>
+        )}
       </div>
 
       {/* Main Passage Panel */}
-      {currentPassage && (
+      {dailyNews.length === 0 && isSyncing ? (
+        <div className="py-12 flex flex-col items-center justify-center space-y-3 bg-slate-50/50 rounded-xl border border-slate-100">
+          <RefreshCw className="w-8 h-8 text-sky-500 animate-spin" />
+          <p className="text-xs text-slate-500 font-medium">Synchronizing latest Technology & Environmental articles...</p>
+        </div>
+      ) : currentPassage ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between bg-slate-50/50 p-3 rounded-xl border border-slate-100/80">
             <div>
@@ -160,13 +214,13 @@ export default function PracticePassages() {
               <div className="flex gap-1">
                 <button
                   onClick={handlePrev}
-                  className="p-1.5 rounded-lg bg-white border border-slate-100 hover:bg-slate-50 text-slate-600 transition-colors"
+                  className="p-1.5 rounded-lg bg-white border border-slate-100 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   onClick={handleNext}
-                  className="p-1.5 rounded-lg bg-white border border-slate-100 hover:bg-slate-50 text-slate-600 transition-colors"
+                  className="p-1.5 rounded-lg bg-white border border-slate-100 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -174,40 +228,51 @@ export default function PracticePassages() {
             </div>
           </div>
 
-          {/* Interactive sentence focus text area */}
+          {/* Interactive sentence focus text area with paragraph structures */}
           <div
-            className="bg-slate-50/50 border border-slate-100/85 rounded-xl p-5 md:p-6 min-h-[160px] flex flex-col justify-center leading-relaxed"
+            className="bg-slate-50/50 border border-slate-100/85 rounded-xl p-5 md:p-6 min-h-[300px] flex flex-col gap-6 leading-relaxed text-left justify-start"
             style={{ fontSize: `${fontSize}px` }}
           >
-            <div className="flex flex-wrap gap-x-1.5 gap-y-2 select-none">
-              {sentences.map((sentence, sIdx) => {
-                const isSelected = highlightedSentence === sIdx;
-                return (
-                  <span
-                    key={sIdx}
-                    onClick={() => setHighlightedSentence(isSelected ? -1 : sIdx)}
-                    className={`cursor-pointer rounded-md px-1.5 py-0.5 transition-all duration-250 ${
-                      isSelected
-                        ? "bg-sky-100 text-sky-800 ring-1 ring-sky-300 scale-[1.01] font-semibold"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/50"
-                    }`}
-                  >
-                    {sentence}
-                  </span>
-                );
-              })}
-            </div>
+            {paragraphs.map((paragraphText, pIdx) => {
+              // Split paragraph into sentences
+              const sentences = paragraphText.split(/(?<=[.!?])\s+/);
+              return (
+                <p key={pIdx} className="flex flex-wrap gap-x-1.5 gap-y-1 select-none">
+                  {sentences.map((sentence, sIdx) => {
+                    const sentenceKey = `${pIdx}-${sIdx}`;
+                    const isSelected = highlightedSentence === sentenceKey;
+                    return (
+                      <span
+                        key={sIdx}
+                        onClick={() => setHighlightedSentence(isSelected ? "" : sentenceKey)}
+                        className={`cursor-pointer rounded-md px-1 py-0.5 transition-all duration-200 ${
+                          isSelected
+                            ? "bg-sky-100 text-sky-900 ring-1 ring-sky-300 scale-[1.01] font-semibold"
+                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/50"
+                        }`}
+                      >
+                        {sentence}
+                      </span>
+                    );
+                  })}
+                </p>
+              );
+            })}
           </div>
 
-          <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono px-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-400 font-mono px-1 gap-2">
             <span>
               Passage {activePassageIndex + 1} of {filteredPassages.length}
             </span>
-            <span className="flex items-center gap-1">
-              <span className="inline-block w-2 h-2 rounded bg-sky-100 border border-sky-300" />
-              Click any sentence to focus your reading pacing.
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block w-2.5 h-2.5 rounded bg-sky-100 border border-sky-300" />
+              Click any sentence to highlight and focus your speech pacing.
             </span>
           </div>
+        </div>
+      ) : (
+        <div className="py-12 text-center bg-slate-50/50 rounded-xl border border-slate-100">
+          <p className="text-xs text-slate-400">No daily news passages loaded. Click 'Sync Live' to reload.</p>
         </div>
       )}
     </div>

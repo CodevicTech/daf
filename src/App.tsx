@@ -6,6 +6,7 @@ import {
   Smartphone,
   Headphones,
   Sliders,
+  AlertTriangle,
 } from "lucide-react";
 import { AudioSettings } from "./types";
 import Metronome from "./components/Metronome";
@@ -30,7 +31,12 @@ export default function App() {
   const [settings, setSettings] = useState<AudioSettings>(DEFAULT_SETTINGS);
   const [isDafActive, setIsDafActive] = useState<boolean>(false);
   const [headphonesConnected, setHeadphonesConnected] = useState<boolean>(false);
-  const [manualHeadphoneOverride, setManualHeadphoneOverride] = useState<boolean | null>(null);
+  const [manualHeadphoneOverride, setManualHeadphoneOverride] = useState<boolean | null>(() => {
+    const saved = localStorage.getItem("manualHeadphoneOverride");
+    if (saved === "true") return true;
+    if (saved === "false") return false;
+    return null;
+  });
   const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   
@@ -48,6 +54,7 @@ export default function App() {
   const wakeLockRef = useRef<any>(null);
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
   const [micPermissionState, setMicPermissionState] = useState<"prompt" | "granted" | "denied">("prompt");
+  const [audioError, setAudioError] = useState<string | null>(null);
   const [tabActive, setTabActive] = useState<boolean>(true);
 
   // Compute effective headphone connection status
@@ -197,6 +204,20 @@ export default function App() {
         if (!label || label.includes("disconnected") || label.includes("unplugged")) {
           return false;
         }
+        // Exclude system virtual routing gateways
+        if (
+          label.includes("gateway") ||
+          label.includes("ag ") ||
+          label.includes(" ag") ||
+          label.includes("telephony") ||
+          label.includes("modem") ||
+          label.includes("hfp") ||
+          label.includes("hsp") ||
+          label.includes("virtual") ||
+          label.includes("control")
+        ) {
+          return false;
+        }
         return (
           label.includes("bluetooth") ||
           label.includes("buds") ||
@@ -230,6 +251,15 @@ export default function App() {
           label.includes("receiver") ||
           label.includes("driver") ||
           label.includes("primary") ||
+          label.includes("soundcard") ||
+          label.includes("gateway") ||
+          label.includes("ag ") ||
+          label.includes(" ag") ||
+          label.includes("telephony") ||
+          label.includes("modem") ||
+          label.includes("hfp") ||
+          label.includes("hsp") ||
+          label.includes("control") ||
           label.includes("default");
 
         if (isInternalOrDriver && !label.includes("wired") && !label.includes("bluetooth") && !label.includes("earbud")) {
@@ -255,20 +285,32 @@ export default function App() {
   // 2. Core DAF Audio Graph Setup
   const startAudioEngine = async () => {
     try {
+      setAudioError(null);
       // Stop existing if running
       stopAudioEngine();
 
-      // Request micro permissions explicitly
-      const constraints: MediaStreamConstraints = {
-        audio: {
-          deviceId: settings.inputDeviceId ? { exact: settings.inputDeviceId } : undefined,
-          echoCancellation: settings.echoCancellation,
-          noiseSuppression: settings.noiseSuppression,
-          autoGainControl: settings.autoGainControl,
-        },
-      };
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Your browser or connection is not secure (HTTPS is required for microphone access, or browser blocks iframes from mic access). Try opening the application in a new tab.");
+      }
 
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      let stream: MediaStream;
+      try {
+        // Request micro permissions with preferred settings
+        const constraints: MediaStreamConstraints = {
+          audio: {
+            deviceId: settings.inputDeviceId ? { ideal: settings.inputDeviceId } : undefined,
+            echoCancellation: settings.echoCancellation,
+            noiseSuppression: settings.noiseSuppression,
+            autoGainControl: settings.autoGainControl,
+          },
+        };
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (firstErr) {
+        console.warn("Preferred constraints failed, trying fallback constraints:", firstErr);
+        // Fallback: try basic mic request to bypass any device-specific or constraint errors
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
       streamRef.current = stream;
       setMicPermissionState("granted");
 
@@ -282,7 +324,11 @@ export default function App() {
 
       // Handle output routing (Chrome/Safari 17+ support)
       if (settings.outputDeviceId && (context as any).setSinkId) {
-        await (context as any).setSinkId(settings.outputDeviceId);
+        try {
+          await (context as any).setSinkId(settings.outputDeviceId);
+        } catch (sinkErr) {
+          console.warn("setSinkId failed, falling back to default output device:", sinkErr);
+        }
       }
 
       // Resume context if suspended (browser security autoplay policies)
@@ -339,6 +385,7 @@ export default function App() {
       requestWakeLock();
     } catch (err: any) {
       console.error("Audio engine failed to start:", err);
+      setAudioError(err.message || String(err));
       setMicPermissionState("denied");
       setIsDafActive(false);
     }
@@ -430,10 +477,9 @@ export default function App() {
             {/* Bluetooth/Headphones Status Badge - Click to manually override */}
             <button
               onClick={() => {
-                setManualHeadphoneOverride((prev) => {
-                  const current = prev !== null ? prev : headphonesConnected;
-                  return !current;
-                });
+                const nextVal = !isHeadphoneActive;
+                setManualHeadphoneOverride(nextVal);
+                localStorage.setItem("manualHeadphoneOverride", nextVal ? "true" : "false");
               }}
               title="Click to manually toggle headphone connection status if not detected correctly"
               className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl border font-bold cursor-pointer transition-all ${
@@ -464,6 +510,38 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-8 space-y-6">
+        {/* Warning if microphone permission is denied or audio engine has error */}
+        {(micPermissionState === "denied" || audioError) && (
+          <div className="bg-rose-50 border border-rose-100 p-4 rounded-2xl flex items-start gap-3 text-rose-800 shadow-sm animate-fade-in animate-duration-300">
+            <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-rose-500" />
+            <div className="text-xs space-y-2 w-full">
+              <strong className="text-rose-950 block text-sm font-bold">Microphone or Audio Engine Error</strong>
+              <p className="font-medium text-slate-600 leading-relaxed">
+                StammerCure requires access to your microphone to process delayed auditory feedback in real time. We detected an issue starting the audio streaming graph.
+              </p>
+              {audioError && (
+                <div className="bg-rose-100/40 border border-rose-200/50 text-rose-950 px-3 py-2 rounded-xl font-mono text-[11px] break-words">
+                  <strong className="text-rose-900">Error Details:</strong> {audioError}
+                </div>
+              )}
+              <div className="bg-white/80 p-3 rounded-xl border border-rose-100/50 space-y-1.5 text-slate-700">
+                <span className="font-bold text-[11px] text-rose-900 block uppercase tracking-wider">Troubleshooting Steps:</span>
+                <ul className="list-disc pl-4 space-y-1 font-medium">
+                  <li>
+                    <strong>Allow Microphone Access:</strong> Click the microphone icon in your browser's address bar (typically next to the web address) and select <strong>"Allow"</strong>.
+                  </li>
+                  <li>
+                    <strong>Open in a New Tab:</strong> Web browsers enforce strict security boundaries. Since this application is running within an iframe preview, your browser may block microphone permissions in the frame. Please click the <strong>"Open in New Tab"</strong> icon in the top right of the application preview toolbar.
+                  </li>
+                  <li>
+                    <strong>Restart Audio Engine:</strong> After granting permission or opening in a new tab, click the <strong>"Start DAF Speech Feedback"</strong> button to begin.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Warning if speakers are on */}
         {!isHeadphoneActive && isDafActive && (
           <div className="bg-amber-50 border border-amber-100 p-4 rounded-2xl flex items-start gap-3 text-amber-800 shadow-sm">
