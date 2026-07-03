@@ -53,7 +53,7 @@ export default function App() {
   // Compute effective headphone connection status
   const isHeadphoneActive = manualHeadphoneOverride !== null ? manualHeadphoneOverride : headphonesConnected;
 
-  // 1. Monitor device changes and tab visibility
+  // 1. Monitor device changes, tab visibility, and window focus
   useEffect(() => {
     // Detect device modifications
     updateAudioDevices();
@@ -61,13 +61,43 @@ export default function App() {
 
     // Track tab visibility to warn users if background gets suspended by their browser
     const handleVisibilityChange = () => {
-      setTabActive(document.visibilityState === "visible");
+      const active = document.visibilityState === "visible";
+      setTabActive(active);
+      if (active) {
+        updateAudioDevices();
+      }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    // Track window focus so we poll devices whenever they return to the app
+    const handleFocus = () => {
+      updateAudioDevices();
+    };
+    window.addEventListener("focus", handleFocus);
+
+    // Also query current permissions to auto-detect if already granted
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: "microphone" as any }).then((result) => {
+        if (result.state === "granted") {
+          setMicPermissionState("granted");
+          updateAudioDevices();
+        }
+        const handlePermissionChange = () => {
+          if (result.state === "granted") {
+            setMicPermissionState("granted");
+            updateAudioDevices();
+          } else {
+            setMicPermissionState(result.state === "denied" ? "denied" : "prompt");
+          }
+        };
+        result.addEventListener("change", handlePermissionChange);
+      }).catch((e) => console.warn("Permissions API not fully supported:", e));
+    }
 
     return () => {
       navigator.mediaDevices.removeEventListener("devicechange", updateAudioDevices);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocus);
       stopAudioEngine();
       releaseWakeLock();
     };
@@ -184,11 +214,34 @@ export default function App() {
         if (!label || label.includes("disconnected") || label.includes("unplugged")) {
           return false;
         }
+
+        // Filter out built-in audio cards or receivers that falsely claim to be general "Headphones" when unplugged
+        const isInternalOrDriver =
+          label.includes("built-in") ||
+          label.includes("internal") ||
+          label.includes("system") ||
+          label.includes("realtek") ||
+          label.includes("intel") ||
+          label.includes("amd") ||
+          label.includes("nvidia") ||
+          label.includes("virtual") ||
+          label.includes("speaker") ||
+          label.includes("earpiece") ||
+          label.includes("receiver") ||
+          label.includes("driver") ||
+          label.includes("primary") ||
+          label.includes("default");
+
+        if (isInternalOrDriver && !label.includes("wired") && !label.includes("bluetooth") && !label.includes("earbud")) {
+          return false;
+        }
+
         return (
           label.includes("headphone") ||
           label.includes("headset") ||
           label.includes("earphone") ||
           label.includes("wired") ||
+          label.includes("earbud") ||
           hasBluetooth
         );
       });
