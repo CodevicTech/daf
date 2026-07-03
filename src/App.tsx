@@ -3,26 +3,14 @@ import {
   Mic,
   MicOff,
   Volume2,
-  Settings,
-  HelpCircle,
-  Play,
-  Square,
-  Sparkles,
   Smartphone,
   Headphones,
   Sliders,
-  Radio,
-  Download,
-  Trash2,
-  Wifi,
-  ExternalLink,
 } from "lucide-react";
 import { AudioSettings } from "./types";
-import AudioVisualizer from "./components/AudioVisualizer";
 import Metronome from "./components/Metronome";
 import PracticePassages from "./components/PracticePassages";
-import CallSimulator from "./components/CallSimulator";
-import InfoGuide from "./components/InfoGuide";
+import appLogo from "./assets/images/stammercure_logo_1783077371363.jpg";
 
 const DEFAULT_SETTINGS: AudioSettings = {
   delayTime: 120, // 120ms is the sweet spot for DAF stammering improvement
@@ -41,8 +29,8 @@ const DEFAULT_SETTINGS: AudioSettings = {
 export default function App() {
   const [settings, setSettings] = useState<AudioSettings>(DEFAULT_SETTINGS);
   const [isDafActive, setIsDafActive] = useState<boolean>(false);
-  const [isBluetoothDetected, setIsBluetoothDetected] = useState<boolean>(false);
   const [headphonesConnected, setHeadphonesConnected] = useState<boolean>(false);
+  const [manualHeadphoneOverride, setManualHeadphoneOverride] = useState<boolean | null>(null);
   const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   
@@ -55,26 +43,15 @@ export default function App() {
   const highPassFilterRef = useRef<BiquadFilterNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const outputGainNodeRef = useRef<GainNode | null>(null);
-  const delayAnalyserNodeRef = useRef<AnalyserNode | null>(null);
-
-  // Analyser references for visualization
-  const [micAnalyser, setMicAnalyser] = useState<AnalyserNode | null>(null);
-  const [delayAnalyser, setDelayAnalyser] = useState<AnalyserNode | null>(null);
-
-  // Recording states
-  const [recordingState, setRecordingState] = useState<"idle" | "recording" | "playback">("idle");
-  const [recordedBlobUrl, setRecordedBlobUrl] = useState<string | null>(null);
-  const [recordingDuration, setRecordingDuration] = useState<number>(0);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const recordIntervalRef = useRef<number | null>(null);
-  const playbackAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Background and WakeLock references
   const wakeLockRef = useRef<any>(null);
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
   const [micPermissionState, setMicPermissionState] = useState<"prompt" | "granted" | "denied">("prompt");
   const [tabActive, setTabActive] = useState<boolean>(true);
+
+  // Compute effective headphone connection status
+  const isHeadphoneActive = manualHeadphoneOverride !== null ? manualHeadphoneOverride : headphonesConnected;
 
   // 1. Monitor device changes and tab visibility
   useEffect(() => {
@@ -103,7 +80,7 @@ export default function App() {
       const time = context.currentTime;
 
       // Disconnect and route dynamically depending on whether delay is 0
-      if (lowPassFilterRef.current && delayNodeRef.current && delayAnalyserNodeRef.current) {
+      if (lowPassFilterRef.current && delayNodeRef.current && outputGainNodeRef.current) {
         try {
           lowPassFilterRef.current.disconnect();
           delayNodeRef.current.disconnect();
@@ -113,11 +90,11 @@ export default function App() {
 
         if (settings.delayTime === 0) {
           // Bypass delay node entirely for pure parallel/direct feedback
-          lowPassFilterRef.current.connect(delayAnalyserNodeRef.current);
+          lowPassFilterRef.current.connect(outputGainNodeRef.current);
         } else {
           // Route through the delay node
           lowPassFilterRef.current.connect(delayNodeRef.current);
-          delayNodeRef.current.connect(delayAnalyserNodeRef.current);
+          delayNodeRef.connect ? delayNodeRef.current.connect(outputGainNodeRef.current) : (delayNodeRef.current as any).connect(outputGainNodeRef.current);
           delayNodeRef.current.delayTime.setValueAtTime(settings.delayTime / 1000.0, time);
         }
       }
@@ -185,7 +162,7 @@ export default function App() {
         outputDeviceId: prev.outputDeviceId || (outputs[0]?.deviceId || ""),
       }));
 
-      // Detect Bluetooth and wired headsets by checking labels
+      // Detect headsets by checking labels
       const hasBluetooth = devices.some((d) =>
         d.label.toLowerCase().includes("bluetooth") ||
         d.label.toLowerCase().includes("buds") ||
@@ -200,7 +177,6 @@ export default function App() {
         hasBluetooth
       );
 
-      setIsBluetoothDetected(hasBluetooth);
       setHeadphonesConnected(hasHeadphones);
     } catch (err) {
       console.error("Error fetching audio devices:", err);
@@ -250,12 +226,6 @@ export default function App() {
       micGain.gain.setValueAtTime(settings.micGain, context.currentTime);
       micGainNodeRef.current = micGain;
 
-      // Direct Microphone Analyser
-      const micAnalyserNode = context.createAnalyser();
-      micAnalyserNode.fftSize = 512;
-      micAnalyserNode.smoothingTimeConstant = 0.5;
-      setMicAnalyser(micAnalyserNode);
-
       // Acoustic EQ Filters
       const highPass = context.createBiquadFilter();
       highPass.type = "highpass";
@@ -272,34 +242,25 @@ export default function App() {
       delay.delayTime.setValueAtTime(settings.delayTime / 1000.0, context.currentTime);
       delayNodeRef.current = delay;
 
-      // Delayed Output Analyser
-      const delayAnalyserNode = context.createAnalyser();
-      delayAnalyserNode.fftSize = 512;
-      delayAnalyserNode.smoothingTimeConstant = 0.5;
-      delayAnalyserNodeRef.current = delayAnalyserNode;
-      setDelayAnalyser(delayAnalyserNode);
-
       const outputGain = context.createGain();
       outputGain.gain.setValueAtTime(settings.feedbackVolume, context.currentTime);
       outputGainNodeRef.current = outputGain;
 
       // Build the Audio Graph Routing:
-      // Source -> Mic Gain -> Mic Analyser -> Filters -> Delay -> Delay Analyser -> Output Gain -> Speakers
+      // Source -> Mic Gain -> Filters -> (Delay) -> Output Gain -> Speakers
       sourceNode.connect(micGain);
-      micGain.connect(micAnalyserNode);
-      micAnalyserNode.connect(highPass);
+      micGain.connect(highPass);
       highPass.connect(lowPass);
 
       if (settings.delayTime === 0) {
         // Bypass delay node entirely for pure parallel/direct feedback
-        lowPass.connect(delayAnalyserNode);
+        lowPass.connect(outputGain);
       } else {
         // Route through the delay node
         lowPass.connect(delay);
-        delay.connect(delayAnalyserNode);
+        delay.connect(outputGain);
       }
 
-      delayAnalyserNode.connect(outputGain);
       outputGain.connect(context.destination);
 
       setIsDafActive(true);
@@ -336,17 +297,10 @@ export default function App() {
       try { delayNodeRef.current.disconnect(); } catch (e) {}
       delayNodeRef.current = null;
     }
-    if (delayAnalyserNodeRef.current) {
-      try { delayAnalyserNodeRef.current.disconnect(); } catch (e) {}
-      delayAnalyserNodeRef.current = null;
-    }
     if (outputGainNodeRef.current) {
       try { outputGainNodeRef.current.disconnect(); } catch (e) {}
       outputGainNodeRef.current = null;
     }
-
-    setMicAnalyser(null);
-    setDelayAnalyser(null);
 
     // Stop Media tracks
     if (streamRef.current) {
@@ -371,79 +325,19 @@ export default function App() {
     }
   };
 
-  // 3. User Voice Recording (Practice Monitor)
-  const startRecording = () => {
-    if (!streamRef.current) {
-      alert("Please enable DAF first to allow microphone access before recording!");
-      return;
-    }
-
-    if (recordedBlobUrl) {
-      URL.revokeObjectURL(recordedBlobUrl);
-      setRecordedBlobUrl(null);
-    }
-
-    recordedChunksRef.current = [];
-    setRecordingDuration(0);
-
-    // Set up standard MediaRecorder capturing original microphone stream
-    try {
-      const recorder = new MediaRecorder(streamRef.current);
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          recordedChunksRef.current.push(e.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: "audio/webm;codecs=opus" });
-        const url = URL.createObjectURL(blob);
-        setRecordedBlobUrl(url);
-        setRecordingState("playback");
-      };
-
-      recorder.start(100); // chunk every 100ms
-      setRecordingState("recording");
-
-      // Set duration interval timer
-      recordIntervalRef.current = window.setInterval(() => {
-        setRecordingDuration((prev) => prev + 1);
-      }, 1000);
-    } catch (err) {
-      console.error("Could not start voice recorder:", err);
-    }
-  };
-
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && recordingState === "recording") {
-      mediaRecorderRef.current.stop();
-    }
-
-    if (recordIntervalRef.current) {
-      clearInterval(recordIntervalRef.current);
-      recordIntervalRef.current = null;
-    }
-  };
-
-  const clearRecording = () => {
-    setRecordingState("idle");
-    setRecordingDuration(0);
-    if (recordedBlobUrl) {
-      URL.revokeObjectURL(recordedBlobUrl);
-      setRecordedBlobUrl(null);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-slate-50/50 text-slate-800 flex flex-col font-sans">
       {/* Header Banner */}
       <header className="border-b border-slate-100 bg-white/80 backdrop-blur-md sticky top-0 z-50 px-4 py-4 md:px-8 shadow-sm">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-500">
-              <Mic className="w-5.5 h-5.5" />
+            <div className="w-10 h-10 rounded-xl overflow-hidden border border-slate-100 flex items-center justify-center bg-white shadow-inner">
+              <img
+                src={appLogo}
+                alt="StammerCure Logo"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -461,15 +355,22 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Bluetooth/Headphones Status Badge */}
-            <div
-              className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl border font-bold ${
-                headphonesConnected
-                  ? "bg-emerald-50 border-emerald-100 text-emerald-600"
-                  : "bg-amber-50 border-amber-100 text-amber-600 animate-pulse"
+            {/* Bluetooth/Headphones Status Badge - Click to manually override */}
+            <button
+              onClick={() => {
+                setManualHeadphoneOverride((prev) => {
+                  const current = prev !== null ? prev : headphonesConnected;
+                  return !current;
+                });
+              }}
+              title="Click to manually toggle headphone connection status if not detected correctly"
+              className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl border font-bold cursor-pointer transition-all ${
+                isHeadphoneActive
+                  ? "bg-emerald-50 border-emerald-100 text-emerald-600 hover:bg-emerald-100"
+                  : "bg-amber-50 border-amber-100 text-amber-600 hover:bg-amber-100 animate-pulse"
               }`}
             >
-              {headphonesConnected ? (
+              {isHeadphoneActive ? (
                 <>
                   <Headphones className="w-3.5 h-3.5" /> Connected
                 </>
@@ -478,7 +379,7 @@ export default function App() {
                   <Volume2 className="w-3.5 h-3.5" /> Connect Headphones!
                 </>
               )}
-            </div>
+            </button>
 
             {wakeLockActive && (
               <div className="hidden sm:flex items-center gap-1 bg-slate-100 border border-slate-200 text-slate-500 text-xs px-2.5 py-1.5 rounded-xl font-mono font-bold">
@@ -492,23 +393,20 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-8 space-y-6">
         {/* Warning if speakers are on */}
-        {!headphonesConnected && isDafActive && (
+        {!isHeadphoneActive && isDafActive && (
           <div className="bg-amber-50 border border-amber-100 p-4 rounded-2xl flex items-start gap-3 text-amber-800 shadow-sm">
             <Volume2 className="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-500" />
             <div className="text-xs space-y-1">
               <strong className="text-amber-950 block text-sm font-bold">Acoustic Feedback Risk!</strong>
               <p className="font-medium text-slate-600">
-                We do not detect headphones or earbuds connected. Playing delayed auditory feedback on external speakers will trigger an extremely loud, sharp feedback loop (screeching). Please plug in wired earphones or connect Bluetooth earbuds immediately.
+                We do not detect headphones or earbuds connected. Playing delayed auditory feedback on external speakers will trigger an extremely loud, sharp feedback loop (screeching). Please plug in wired earphones or connect Bluetooth earbuds immediately. If connected, click the "Connect Headphones!" badge above to bypass this warning.
               </p>
             </div>
           </div>
         )}
 
-        {/* Top Control Block: Grid of Visualizer & Primary Controls */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          
-          {/* Main DAF Panel (Left/Left-Middle) */}
-          <div className="lg:col-span-7 bg-white border border-slate-100 p-5 rounded-2xl space-y-5 shadow-sm">
+        {/* Main DAF Panel */}
+        <div className="max-w-3xl mx-auto w-full bg-white border border-slate-100 p-5 rounded-2xl space-y-5 shadow-sm">
             
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -750,136 +648,19 @@ export default function App() {
 
           </div>
 
-          {/* Right Column: Wave Visualizer & Voice Practice Recorder (Right/Right-Middle) */}
-          <div className="lg:col-span-5 flex flex-col gap-6">
-            
-            {/* Real-time Oscilloscope Visualization */}
-            <div className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm space-y-3">
-              <h3 className="font-bold text-sm uppercase tracking-wider text-slate-800">
-                Acoustic Latency Waves
-              </h3>
-              <AudioVisualizer
-                micAnalyser={micAnalyser}
-                delayAnalyser={delayAnalyser}
-                isActive={isDafActive}
-              />
-              <p className="text-[11px] text-slate-500 leading-relaxed font-mono">
-                Observe the offset gap between the direct green line and delayed blue line. Adjust the delay time slider to expand or compress the gap.
-              </p>
-            </div>
-
-            {/* Voice practice speech recorder */}
-            <div className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <h3 className="font-bold text-sm uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                  <Radio className="w-4 h-4 text-emerald-500 animate-pulse" />
-                  Voice Practice Monitor
-                </h3>
-                <span className="text-[10px] font-mono text-slate-400">Record, download & review</span>
-              </div>
-
-              {recordingState === "idle" && (
-                <button
-                  onClick={startRecording}
-                  disabled={!isDafActive}
-                  className={`w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
-                    isDafActive
-                      ? "bg-slate-50 hover:bg-slate-100 text-emerald-600 border border-slate-100"
-                      : "bg-slate-50/50 border border-slate-100/50 text-slate-400 cursor-not-allowed"
-                  }`}
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" /> Record Speech Session
-                </button>
-              )}
-
-              {recordingState === "recording" && (
-                <div className="bg-rose-50 border border-rose-100 p-4 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs text-rose-600 font-bold font-mono">
-                      <span className="w-2 h-2 bg-rose-50 rounded-full animate-ping" />
-                      RECORDING ACTIVE
-                    </span>
-                    <span className="text-xs font-mono font-bold text-rose-700">
-                      {Math.floor(recordingDuration / 60)}:{(recordingDuration % 60).toString().padStart(2, "0")}
-                    </span>
-                  </div>
-                  <button
-                    onClick={stopRecording}
-                    className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs uppercase tracking-wide flex items-center justify-center gap-1.5 shadow-md shadow-rose-100"
-                  >
-                    <Square className="w-3.5 h-3.5 fill-current" /> Stop and Save Recording
-                  </button>
-                </div>
-              )}
-
-              {recordingState === "playback" && recordedBlobUrl && (
-                <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-xl space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-emerald-600 font-bold font-mono">
-                      RECORDING SECURED
-                    </span>
-                    <button
-                      onClick={clearRecording}
-                      className="p-1 rounded text-slate-400 hover:text-rose-500 hover:bg-slate-100 transition-colors"
-                      title="Clear session"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <audio
-                    ref={playbackAudioRef}
-                    src={recordedBlobUrl}
-                    controls
-                    className="w-full accent-emerald-600"
-                  />
-
-                  <div className="flex gap-2">
-                    <a
-                      href={recordedBlobUrl}
-                      download={`daf-speech-practice-${new Date().toISOString().slice(0,10)}.webm`}
-                      className="flex-1 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-100"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download Practice File
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              {!isDafActive && recordingState === "idle" && (
-                <span className="text-[10px] text-slate-400 block text-center italic font-medium">
-                  * Enable DAF audio engine to start vocal recordings.
-                </span>
-              )}
-            </div>
-
-          </div>
-
-        </div>
-
-        {/* Therapy Aids: Practice passages, Call Simulator, Metronome */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Therapy Aids: Practice passages, Metronome */}
+        <div className="max-w-3xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 gap-6">
           <PracticePassages />
           <Metronome audioContext={audioContextRef.current} />
         </div>
-
-        {/* Call simulation feature */}
-        <CallSimulator isDafActive={isDafActive} onToggleDaf={toggleDaf} />
-
-        {/* Background running and technical guidance guide */}
-        <InfoGuide />
 
       </main>
 
       {/* App Footer */}
       <footer className="border-t border-slate-100 bg-white py-6 mt-12 px-4 text-center text-xs text-slate-400 shadow-inner">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px]">
+        <div className="max-w-7xl mx-auto text-center text-[11px]">
           <span>
-            © 2026 StammerCure by codevictech.in • Speech Pacing & stammering therapy.
-          </span>
-          <span className="flex items-center gap-3 font-mono font-semibold">
-            <span>Lat: Low-Latency mode active</span>
-            <span>WebAudio API: Integrated</span>
+            © 2026 StammerCure by codevictech.in • Technical Support : 9680118776 • Speech Pacing & stammering therapy.
           </span>
         </div>
       </footer>
