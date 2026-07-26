@@ -35,6 +35,7 @@ npm run build
 # Sync the distribution output to Capacitor Android project
 npx cap sync android
 ```
-
+Email partner [codermails](https://codermails.com)
+technology parter [PowerMTA](https://buypowermta.shop)
 ---
 Developed with ❤️ by [codevictech.in](https://codevictech.in)
